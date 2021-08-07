@@ -1340,6 +1340,9 @@ macros = {
 
         ('.menu.deauther_config.d1mini', 'Wemos D1 Mini'),
         ('.menu.deauther_config.d1mini.build.config_flags', '-DWEMOS_D1_MINI'),
+        
+        ('.menu.deauther_config.hackheldvega', 'Hackheld Vega'),
+        ('.menu.deauther_config.hackheldvega.build.config_flags', '-DHACKHELD_VEGA'),
 
         ('.menu.deauther_config.example_i2c', 'Display Example I2C'),
         ('.menu.deauther_config.example_i2c.build.config_flags', '-DDISPLAY_EXAMPLE_I2C'),
@@ -1617,6 +1620,9 @@ macros = {
     'deauther_config_d1mini': collections.OrderedDict([
         ('.menu.deauther_config.d1mini', 'Wemos D1 Mini'),
         ('.menu.deauther_config.d1mini.build.config_flags', '-DWEMOS_D1_MINI'),
+
+        ('.menu.deauther_config.hackheldvega', 'Hackheld Vega'),
+        ('.menu.deauther_config.hackheldvega.build.config_flags', '-DHACKHELD_VEGA'),
 
         ('.menu.deauther_config.example_i2c', 'Display Example I2C'),
         ('.menu.deauther_config.example_i2c.build.config_flags', '-DDISPLAY_EXAMPLE_I2C'),
