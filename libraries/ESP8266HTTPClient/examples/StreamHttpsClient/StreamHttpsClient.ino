@@ -1,7 +1,5 @@
 /**
-   StreamHTTPClient.ino
-
-    Created on: 24.05.2015
+   Based on StreamHTTPClient.ino
 
 */
 
@@ -9,8 +7,9 @@
 
 #include <ESP8266WiFi.h>
 #include <ESP8266WiFiMulti.h>
-
 #include <ESP8266HTTPClient.h>
+
+#include "certs.h"
 
 ESP8266WiFiMulti WiFiMulti;
 
@@ -31,32 +30,33 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFiMulti.addAP("SSID", "PASSWORD");
-
 }
 
 void loop() {
   // wait for WiFi connection
   if ((WiFiMulti.run() == WL_CONNECTED)) {
 
-    std::unique_ptr<BearSSL::WiFiClientSecure> client(new BearSSL::WiFiClientSecure);
+    auto certs = std::make_unique<BearSSL::X509List>(cert_Amazon_RSA_2048_M02);
+    auto client = std::make_unique<BearSSL::WiFiClientSecure>();
 
-    bool mfln = client->probeMaxFragmentLength("tls.mbed.org", 443, 1024);
-    Serial.printf("\nConnecting to https://tls.mbed.org\n");
+    client->setTrustAnchors(certs.get());
+    // Or, if you prefer to use fingerprinting:
+    // client->setFingerprint(fingerprint___mbed_com);
+    // This is *not* a recommended option, as fingerprint changes with the host certificate
+
+    // Or, if you are *absolutely* sure it is ok to ignore the SSL certificate:
+    // client->setInsecure();
+
+    bool mfln = client->probeMaxFragmentLength(mbed_host, mbed_port, 1024);
+    Serial.printf("\nConnecting to %s:%hu...\n", mbed_host, mbed_port);
     Serial.printf("Maximum fragment Length negotiation supported: %s\n", mfln ? "yes" : "no");
-    if (mfln) {
-      client->setBufferSizes(1024, 1024);
-    }
+    if (mfln) { client->setBufferSizes(1024, 1024); }
 
     Serial.print("[HTTPS] begin...\n");
 
-    // configure server and url
-    const uint8_t fingerprint[20] = {0xEB, 0xD9, 0xDF, 0x37, 0xC2, 0xCC, 0x84, 0x89, 0x00, 0xA0, 0x58, 0x52, 0x24, 0x04, 0xE4, 0x37, 0x3E, 0x2B, 0xF1, 0x41};
-
-    client->setFingerprint(fingerprint);
-
     HTTPClient https;
 
-    if (https.begin(*client, "https://tls.mbed.org/")) {
+    if (https.begin(*client, mbed_host, mbed_port)) {
 
       Serial.print("[HTTPS] GET...\n");
       // start connection and send HTTP header
@@ -68,7 +68,7 @@ void loop() {
         // file found at server
         if (httpCode == HTTP_CODE_OK) {
 
-          // get lenght of document (is -1 when Server sends no Content-Length header)
+          // get length of document (is -1 when Server sends no Content-Length header)
           int len = https.getSize();
 
           // create buffer for read
@@ -86,16 +86,13 @@ void loop() {
               // write it to Serial
               Serial.write(buff, c);
 
-              if (len > 0) {
-                len -= c;
-              }
+              if (len > 0) { len -= c; }
             }
             delay(1);
           }
 
           Serial.println();
           Serial.print("[HTTPS] connection closed or file end.\n");
-
         }
       } else {
         Serial.printf("[HTTPS] GET... failed, error: %s\n", https.errorToString(httpCode).c_str());
