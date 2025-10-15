@@ -26,6 +26,9 @@
 #include "ESP8266WiFiGeneric.h"
 #include "ESP8266WiFiSTA.h"
 #include "PolledTimeout.h"
+#include "LwipIntf.h"
+
+#include <coredecls.h>
 
 #include "c_types.h"
 #include "ets_sys.h"
@@ -39,16 +42,9 @@ extern "C" {
 #include "lwip/err.h"
 #include "lwip/dns.h"
 #include "lwip/dhcp.h"
-#include "lwip/init.h" // LWIP_VERSION_
-#if LWIP_IPV6
-#include "lwip/netif.h" // struct netif
-#endif
 }
 
 #include "debug.h"
-
-extern "C" void esp_schedule();
-extern "C" void esp_yield();
 
 // -----------------------------------------------------------------------------------------------------------------------
 // ---------------------------------------------------- Private functions ------------------------------------------------
@@ -65,7 +61,7 @@ static bool sta_config_equal(const station_config& lhs, const station_config& rh
  */
 static bool sta_config_equal(const station_config& lhs, const station_config& rhs) {
 
-#ifdef NONOSDK3V0
+#if (NONOSDK >= (0x30000))
     static_assert(sizeof(station_config) == 116, "struct station_config has changed, please update comparison function");
 #else
     static_assert(sizeof(station_config) == 112, "struct station_config has changed, please update comparison function");
@@ -98,8 +94,18 @@ static bool sta_config_equal(const station_config& lhs, const station_config& rh
         return false;
     }
 
-#ifdef NONOSDK3V0
-    if (lhs.open_and_wep_mode_disable != rhs.open_and_wep_mode_disable) {
+#if (NONOSDK >= (0x30000))
+    if(lhs.open_and_wep_mode_disable != rhs.open_and_wep_mode_disable) {
+        return false;
+    }
+#endif
+
+#if (NONOSDK >= (0x30200))
+    if(lhs.channel != rhs.channel) {
+        return false;
+    }
+
+    if(lhs.all_channel_scan != rhs.all_channel_scan) {
         return false;
     }
 #endif
@@ -139,7 +145,7 @@ wl_status_t ESP8266WiFiSTAClass::begin(const char* ssid, const char *passphrase,
     int passphraseLen = passphrase == nullptr ? 0 : strlen(passphrase);
     if(passphraseLen > 64) {
         // fail passphrase too long!
-        return WL_CONNECT_FAILED;
+        return WL_WRONG_PASSWORD;
     }
 
     struct station_config conf;
@@ -160,8 +166,12 @@ wl_status_t ESP8266WiFiSTAClass::begin(const char* ssid, const char *passphrase,
     }
 
     conf.threshold.rssi = -127;
-#ifdef NONOSDK3V0
+#if (NONOSDK >= (0x30000))
     conf.open_and_wep_mode_disable = !(_useInsecureWEP || *conf.password == 0);
+#endif
+#if (NONOSDK >= (0x30200))
+    conf.channel = channel;
+    conf.all_channel_scan = true;
 #endif
 
     if(bssid) {
@@ -249,7 +259,6 @@ wl_status_t ESP8266WiFiSTAClass::begin() {
  * @param dns2       Static DNS server 2
  */
 
-#if LWIP_VERSION_MAJOR != 1
 /*
   About the following call in the end of ESP8266WiFiSTAClass::config():
       netif_set_addr(eagle_lwip_getif(STATION_IF), &info.ip, &info.netmask, &info.gw);
@@ -267,7 +276,6 @@ wl_status_t ESP8266WiFiSTAClass::begin() {
 #undef netif_set_addr // need to call lwIP-v1.4 netif_set_addr()
 extern "C" struct netif* eagle_lwip_getif (int netif_index);
 extern "C" void netif_set_addr (struct netif* netif, ip4_addr_t* ip, ip4_addr_t* netmask, ip4_addr_t* gw);
-#endif
 
 bool ESP8266WiFiSTAClass::config(IPAddress local_ip, IPAddress arg1, IPAddress arg2, IPAddress arg3, IPAddress dns2) {
 
@@ -287,30 +295,11 @@ bool ESP8266WiFiSTAClass::config(IPAddress local_ip, IPAddress arg1, IPAddress a
       return true;
   }
 
-  //To allow compatibility, check first octet of 3rd arg. If 255, interpret as ESP order, otherwise Arduino order.
-  IPAddress gateway = arg1;
-  IPAddress subnet = arg2;
-  IPAddress dns1 = arg3;
-
-  if(subnet[0] != 255)
-  {
-    //octet is not 255 => interpret as Arduino order
-    gateway = arg2;
-    subnet = arg3[0] == 0 ? IPAddress(255,255,255,0) : arg3; //arg order is arduino and 4th arg not given => assign it arduino default
-    dns1 = arg1;
-  }
-
-  // check whether all is IPv4 (or gateway not set)
-  if (!(local_ip.isV4() && subnet.isV4() && (!gateway.isSet() || gateway.isV4()))) {
+  IPAddress gateway, subnet, dns1;
+  if (!ipAddressReorder(local_ip, arg1, arg2, arg3, gateway, subnet, dns1))
     return false;
-  }
 
-  //ip and gateway must be in the same subnet
-  if((local_ip.v4() & subnet.v4()) != (gateway.v4() & subnet.v4())) {
-    return false;
-  }
-
-#if LWIP_VERSION_MAJOR != 1 && !CORE_MOCK
+#if !CORE_MOCK
   // get current->previous IP address
   // (check below)
   struct ip_info previp;
@@ -339,13 +328,52 @@ bool ESP8266WiFiSTAClass::config(IPAddress local_ip, IPAddress arg1, IPAddress a
       dns_setserver(1, dns2);
   }
 
-#if LWIP_VERSION_MAJOR != 1 && !CORE_MOCK
+#if !CORE_MOCK
   // trigger address change by calling lwIP-v1.4 api
   // (see explanation above)
   // only when ip is already set by other mean (generally dhcp)
   if (previp.ip.addr != 0 && previp.ip.addr != info.ip.addr)
       netif_set_addr(eagle_lwip_getif(STATION_IF), &info.ip, &info.netmask, &info.gw);
 #endif
+
+  return true;
+}
+
+bool ESP8266WiFiSTAClass::config(IPAddress local_ip, IPAddress dns) {
+
+    if (!local_ip.isSet())
+        return config(INADDR_ANY, INADDR_ANY, INADDR_ANY);
+
+    if (!local_ip.isV4())
+        return false;
+
+    IPAddress gw(local_ip);
+    gw[3] = 1;
+    if (!dns.isSet()) {
+        dns = gw;
+    }
+    return config(local_ip, dns, gw);
+}
+
+/**
+ * Change DNS for static IP configuration
+ * @param dns1       Static DNS server 1
+ * @param dns2       Static DNS server 2 (optional)
+ */
+bool ESP8266WiFiSTAClass::setDNS(IPAddress dns1, IPAddress dns2) {
+
+  if((WiFi.getMode() & WIFI_STA) == 0)
+    return false;
+
+  if(dns1.isSet()) {
+      // Set DNS1-Server
+      dns_setserver(0, dns1);
+  }
+
+  if(dns2.isSet()) {
+      // Set DNS2-Server
+      dns_setserver(1, dns2);
+  }
 
   return true;
 }
@@ -364,30 +392,48 @@ bool ESP8266WiFiSTAClass::reconnect() {
 }
 
 /**
- * Disconnect from the network
- * @param wifioff
+ * Disconnect from the network with clearing saved credentials
+ * @param wifioff Bool indicating whether STA should be disabled.
  * @return  one value of wl_status_t enum
  */
 bool ESP8266WiFiSTAClass::disconnect(bool wifioff) {
+    // Disconnect with clearing saved credentials.
+    return disconnect(wifioff, true);
+}
+
+/**
+ * Disconnect from the network
+ * @param wifioff Bool indicating whether STA should be disabled. 
+ * @param eraseCredentials Bool indicating whether saved credentials should be erased.
+ * @return  one value of wl_status_t enum
+ */
+bool ESP8266WiFiSTAClass::disconnect(bool wifioff, bool eraseCredentials) {
     bool ret = false;
-    struct station_config conf;
-    *conf.ssid = 0;
-    *conf.password = 0;
+
+    if (eraseCredentials) {
+        // Read current config.
+        struct station_config conf;
+        wifi_station_get_config(&conf);
+
+        // Erase credentials.
+        memset(&conf.ssid, 0, sizeof(conf.ssid));
+        memset(&conf.password, 0, sizeof(conf.password));
+
+        // Store modiffied config.
+        ETS_UART_INTR_DISABLE();
+        if(WiFi._persistent) {
+            wifi_station_set_config(&conf);
+        } else {
+            wifi_station_set_config_current(&conf);
+        }
+        ETS_UART_INTR_ENABLE();
+    }
 
     // API Reference: wifi_station_disconnect() need to be called after system initializes and the ESP8266 Station mode is enabled.
     if (WiFi.getMode() & WIFI_STA)
         ret = wifi_station_disconnect();
     else
         ret = true;
-
-    ETS_UART_INTR_DISABLE();
-    if(WiFi._persistent) {
-        wifi_station_set_config(&conf);
-    } else {
-        wifi_station_set_config_current(&conf);
-    }
-
-    ETS_UART_INTR_ENABLE();
 
     if(wifioff) {
         WiFi.enableSTA(false);
@@ -455,10 +501,10 @@ int8_t ESP8266WiFiSTAClass::waitForConnectResult(unsigned long timeoutLength) {
     if((wifi_get_opmode() & 1) == 0) {
         return WL_DISCONNECTED;
     }
-    using esp8266::polledTimeout::oneShot;
-    oneShot timeout(timeoutLength); // number of milliseconds to wait before returning timeout error
+    // if probing doesn't trip, this yields
+    using oneShotYieldMs = esp8266::polledTimeout::timeoutTemplate<false, esp8266::polledTimeout::YieldPolicy::YieldOrSkip>;
+    oneShotYieldMs timeout(timeoutLength); // number of milliseconds to wait before returning timeout error
     while(!timeout) {
-        yield();
         if(status() != WL_DISCONNECTED) {
             return status();
         }
@@ -525,104 +571,19 @@ IPAddress ESP8266WiFiSTAClass::gatewayIP() {
  * @return IPAddress DNS Server IP
  */
 IPAddress ESP8266WiFiSTAClass::dnsIP(uint8_t dns_no) {
-#if LWIP_VERSION_MAJOR == 1
-    ip_addr_t dns_ip = dns_getserver(dns_no);
-    return IPAddress(dns_ip.addr);
-#else
     return IPAddress(dns_getserver(dns_no));
-#endif
-}
-
-
-/**
- * Get ESP8266 station DHCP hostname
- * @return hostname
- */
-String ESP8266WiFiSTAClass::hostname(void) {
-    return wifi_station_get_hostname();
 }
 
 /**
- * Set ESP8266 station DHCP hostname
- * @param aHostname max length:24
- * @return ok
+ * Get the broadcast ip address.
+ * @return IPAddress Broadcast IP
  */
-bool ESP8266WiFiSTAClass::hostname(const char* aHostname) {
-  /*
-  vvvv RFC952 vvvv
-  ASSUMPTIONS
-  1. A "name" (Net, Host, Gateway, or Domain name) is a text string up
-   to 24 characters drawn from the alphabet (A-Z), digits (0-9), minus
-   sign (-), and period (.).  Note that periods are only allowed when
-   they serve to delimit components of "domain style names". (See
-   RFC-921, "Domain Name System Implementation Schedule", for
-   background).  No blank or space characters are permitted as part of a
-   name. No distinction is made between upper and lower case.  The first
-   character must be an alpha character.  The last character must not be
-   a minus sign or period.  A host which serves as a GATEWAY should have
-   "-GATEWAY" or "-GW" as part of its name.  Hosts which do not serve as
-   Internet gateways should not use "-GATEWAY" and "-GW" as part of
-   their names. A host which is a TAC should have "-TAC" as the last
-   part of its host name, if it is a DoD host.  Single character names
-   or nicknames are not allowed.
-  ^^^^ RFC952 ^^^^
+IPAddress ESP8266WiFiSTAClass::broadcastIP()
+{
+    struct ip_info ip;
+    wifi_get_ip_info(STATION_IF, &ip);
 
-  - 24 chars max
-  - only a..z A..Z 0..9 '-'
-  - no '-' as last char
-  */
-
-    size_t len = strlen(aHostname);
-
-    if (len == 0 || len > 32) {
-        // nonos-sdk limit is 32
-        // (dhcp hostname option minimum size is ~60)
-        DEBUG_WIFI_GENERIC("WiFi.(set)hostname(): empty or large(>32) name\n");
-        return false;
-    }
-
-    // check RFC compliance
-    bool compliant = (len <= 24);
-    for (size_t i = 0; compliant && i < len; i++)
-        if (!isalnum(aHostname[i]) && aHostname[i] != '-')
-            compliant = false;
-    if (aHostname[len - 1] == '-')
-        compliant = false;
-
-    if (!compliant) {
-        DEBUG_WIFI_GENERIC("hostname '%s' is not compliant with RFC952\n", aHostname);
-    }
-
-    bool ret = wifi_station_set_hostname(aHostname);
-    if (!ret) {
-        DEBUG_WIFI_GENERIC("WiFi.hostname(%s): wifi_station_set_hostname() failed\n", aHostname);
-        return false;
-    }
-
-    // now we should inform dhcp server for this change, using lwip_renew()
-    // looping through all existing interface
-    // harmless for AP, also compatible with ethernet adapters (to come)
-    for (netif* intf = netif_list; intf; intf = intf->next) {
-
-        // unconditionally update all known interfaces
-#if LWIP_VERSION_MAJOR == 1
-        intf->hostname = (char*)wifi_station_get_hostname();
-#else
-        intf->hostname = wifi_station_get_hostname();
-#endif
-
-        if (netif_dhcp_data(intf) != nullptr) {
-            // renew already started DHCP leases
-            err_t lwipret = dhcp_renew(intf);
-            if (lwipret != ERR_OK) {
-                DEBUG_WIFI_GENERIC("WiFi.hostname(%s): lwIP error %d on interface %c%c (index %d)\n",
-                                   intf->hostname, (int)lwipret, intf->name[0], intf->name[1], intf->num);
-                ret = false;
-            }
-        }
-    }
-
-    return ret && compliant;
+    return IPAddress(ip.ip.addr | ~(ip.netmask.addr));
 }
 
 /**
@@ -639,8 +600,9 @@ wl_status_t ESP8266WiFiSTAClass::status() {
         case STATION_NO_AP_FOUND:
             return WL_NO_SSID_AVAIL;
         case STATION_CONNECT_FAIL:
-        case STATION_WRONG_PASSWORD:
             return WL_CONNECT_FAILED;
+        case STATION_WRONG_PASSWORD:
+            return WL_WRONG_PASSWORD;
         case STATION_IDLE:
             return WL_IDLE_STATUS;
         default:
@@ -685,6 +647,18 @@ uint8_t* ESP8266WiFiSTAClass::BSSID(void) {
 }
 
 /**
+ * Fill the current bssid / mac associated with the network if configured
+ * @param bssid  pointer to uint8_t array with length WL_MAC_ADDR_LENGTH
+ * @return bssid uint8_t *
+ */
+uint8_t* ESP8266WiFiSTAClass::BSSID(uint8_t* bssid) {
+    struct station_config conf;
+    wifi_station_get_config(&conf);
+    memcpy(bssid, conf.bssid, WL_MAC_ADDR_LENGTH);
+    return bssid;
+}
+
+/**
  * Return the current bssid / mac associated with the network if configured
  * @return String bssid mac
  */
@@ -700,7 +674,7 @@ String ESP8266WiFiSTAClass::BSSIDstr(void) {
  * Return the current network RSSI.
  * @return  RSSI value
  */
-int32_t ESP8266WiFiSTAClass::RSSI(void) {
+int8_t ESP8266WiFiSTAClass::RSSI(void) {
     return wifi_station_get_rssi();
 }
 

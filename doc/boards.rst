@@ -6,13 +6,13 @@ Generic ESP8266 Module
 
 These modules come in different form factors and pinouts. See the page at ESP8266 community wiki for more info: `ESP8266 Module Family <http://www.esp8266.com/wiki/doku.php?id=esp8266-module-family>`__.
 
-Usually these modules have no bootstapping resistors on board, insufficient decoupling capacitors, no voltage regulator, no reset circuit, and no USB-serial adapter. This makes using them somewhat tricky, compared to development boards which add these features.
+Usually these modules have no bootstrapping resistors on board, insufficient decoupling capacitors, no voltage regulator, no reset circuit, and no USB-serial adapter. This makes using them somewhat tricky, compared to development boards which add these features.
 
 In order to use these modules, make sure to observe the following:
 
 -  **Provide sufficient power to the module.** For stable use of the ESP8266 a power supply with 3.3V and >= 250mA is required. Using the power available from USB to Serial adapter is not recommended, these adapters typically do not supply enough current to run ESP8266 reliably in every situation. An external supply or regulator alongwith filtering capacitors is preferred.
 
--  **Connect bootstapping resistors** to GPIO0, GPIO2, GPIO15 according to the schematics below.
+-  **Connect bootstrapping resistors** to GPIO0, GPIO2, GPIO15 according to the schematics below.
 
 -  **Put ESP8266 into bootloader mode** before uploading code.
 
@@ -39,25 +39,30 @@ Minimal Hardware Setup for Bootloading and Usage
 +-----------------+------------+------------------+
 | GND             |            | GND              |
 +-----------------+------------+------------------+
-| TX or GPIO2\*   |            | RX               |
+| TX or GPIO2     |            |                  |
+| [#tx_or_gpio2]_ | RX         |                  |
 +-----------------+------------+------------------+
 | RX              |            | TX               |
 +-----------------+------------+------------------+
 | GPIO0           | PullUp     | DTR              |
 +-----------------+------------+------------------+
-| Reset\*         | PullUp     | RTS              |
+| Reset           |            |                  |
+| [#reset]_       | PullUp     | RTS              |
 +-----------------+------------+------------------+
-| GPIO15\*        | PullDown   |                  |
+| GPIO15          |            |                  |
+| [#gpio15]_      | PullDown   |                  |
 +-----------------+------------+------------------+
-| CH\_PD          | PullUp     |                  |
+| CH\_PD          |            |                  |
+| [#ch_pd]_       | PullUp     |                  |
 +-----------------+------------+------------------+
 
--  Note
--  GPIO15 is also named MTDO
--  Reset is also named RSBT or REST (adding PullUp improves the
+.. rubric:: Notes
+
+.. [#tx_or_gpio2] GPIO15 is also named MTDO
+.. [#reset] Reset is also named RSBT or REST (adding PullUp improves the
    stability of the module)
--  GPIO2 is alternative TX for the boot loader mode
--  **Directly connecting a pin to VCC or GND is not a substitute for a
+.. [#gpio15] GPIO2 is alternative TX for the boot loader mode
+.. [#ch_pd] **Directly connecting a pin to VCC or GND is not a substitute for a
    PullUp or PullDown resistor, doing this can break upload management
    and the serial console, instability has also been noted in some
    cases.**
@@ -88,15 +93,16 @@ ESPxx Hardware
 +---------------+------------+------------------+
 | GPIO0         |            | GND              |
 +---------------+------------+------------------+
-| Reset         |            | RTS\*            |
+| Reset         |            | RTS [#rts]_      |
 +---------------+------------+------------------+
 | GPIO15        | PullDown   |                  |
 +---------------+------------+------------------+
 | CH\_PD        | PullUp     |                  |
 +---------------+------------+------------------+
 
--  Note
--  if no RTS is used a manual power toggle is needed
+.. rubric:: Notes
+
+.. [#rts] if no RTS is used a manual power toggle is needed
 
 Minimal Hardware Setup for Running only
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -176,7 +182,11 @@ rst cause
 boot mode
 ~~~~~~~~~
 
-the first value respects the pin setup of the Pins 0, 2 and 15.
+the first value respects the pin setup of the Pins 0, 2 and 15
+
+.. code-block::
+
+    Number = (GPIO15 << 2) | (GPIO0 << 1) | GPIO2
 
 +----------+----------+---------+---------+-------------+
 | Number   | GPIO15   | GPIO0   | GPIO2   | Mode        |
@@ -198,7 +208,6 @@ the first value respects the pin setup of the Pins 0, 2 and 15.
 | 7        | 3.3V     | 3.3V    | 3.3V    | SDIO        |
 +----------+----------+---------+---------+-------------+
 
-note: - number = ((GPIO15 << 2) \| (GPIO0 << 1) \| GPIO2);
 
 Generic ESP8285 Module
 ----------------------
@@ -206,6 +215,18 @@ Generic ESP8285 Module
 ESP8285 (`datasheet <http://www.espressif.com/sites/default/files/0a-esp8285_datasheet_en_v1.0_20160422.pdf>`__) is a multi-chip package which contains ESP8266 and 1MB flash. All points related to bootstrapping resistors and recommended circuits listed above apply to ESP8285 as well.
 
 Note that since ESP8285 has SPI flash memory internally connected in DOUT mode, pins 9 and 10 may be used as GPIO / I2C / PWM pins.
+
+Lifely Agrumino Lemon v4
+------------------------
+
+Procuct page https://www.lifely.cc
+
+This Board "Lifely Agrumino Lemon" is based with WT8266-S1 core with WiFi 2,4Ghz and 2MB of Flash.
+Power
+Micro usb power cable, Lir2450 rechargeable battery (or not rechargeable)or with JST connector in the back board Max 6 Vin
+Libraries and examples
+Download libraries from: Official Arduino Ide, our website https://www.lifely.cc or https://github.com/lifely-cc/
+Full pinout and PDF for setup here https://www.lifely.cc our libraries is OpenSource
 
 ESPDuino (ESP-13 Module)
 ------------------------
@@ -218,6 +239,13 @@ Adafruit Feather HUZZAH ESP8266
 The Adafruit Feather HUZZAH ESP8266 is an Arduino-compatible Wi-Fi development board powered by Ai-Thinker's ESP-12S, clocked at 80 MHz at 3.3V logic. A high-quality SiLabs CP2104 USB-Serial chip is included so that you can upload code at a blistering 921600 baud for fast development time. It also has auto-reset so no noodling with pins and reset button pressings. A 3.7V Lithium polymer battery connector is included, making it ideal for portable projects. The Adafruit Feather HUZZAH ESP8266 will automatically recharge a connected battery when USB power is available.
 
 Product page: https://www.adafruit.com/product/2821
+
+WiFi Kit 8
+----------
+
+The Heltec WiFi Kit 8 is an Arduino-compatible Wi-Fi development board powered by Ai-Thinker's ESP-12S, clocked at 80 MHz at 3.3V logic. A high-quality SiLabs CP2104 USB-Serial chip is included so that you can upload code at a blistering 921600 baud for fast development time. It also has auto-reset so no noodling with pins and reset button pressings. A 3.7V Lithium polymer battery connector is included, making it ideal for portable projects. The Heltec WiFi Kit 8 will automatically recharge a connected battery when USB power is available.
+
+Product page: https://github.com/Heltec-Aaron-Lee/WiFi_Kit_series
 
 Invent One
 ----------
@@ -242,6 +270,13 @@ ESPresso Lite 2.0
 -----------------
 
 ESPresso Lite 2.0 is an Arduino-compatible Wi-Fi development board based on an earlier V1 (beta version). Re-designed together with Cytron Technologies, the newly-revised ESPresso Lite V2.0 features the auto-load/auto-program function, eliminating the previous need to reset the board manually before flashing a new program. It also feature two user programmable side buttons and a reset button. The special distinctive features of on-board pads for I2C sensor and actuator is retained.
+
+Mercury
+-------
+
+ESP8266 based development board supercharged with onboard motor driver, RGB LED, support for servo motors and etc.
+Git: https://github.com/raliotech/products/tree/master
+Product page: https://www.raliotech.com
 
 Phoenix 1.0
 -----------
@@ -332,6 +367,19 @@ LOLIN(WEMOS) D1 R2 & mini
 
 Product page: https://www.wemos.cc/
 
+LOLIN(WEMOS) D1 ESP-WROOM-02
+----------------------------
+
+No real product pages. See: https://www.instructables.com/How-to-Use-Wemos-ESP-Wroom-02-D1-Mini-WiFi-Module-/ or https://www.arduino-tech.com/wemos-esp-wroom-02-mainboard-d1-mini-wifi-module-esp826618650-battery/ 
+
+LOLIN(WEMOS) D1 mini (clone)
+----------------------------
+
+Clone variant of the LOLIN(WEMOS) D1 mini board,
+with enabled flash-mode menu, DOUT selected by default.
+
+Product page of the preferred official board: https://www.wemos.cc/
+
 LOLIN(WEMOS) D1 mini Pro
 ------------------------
 
@@ -362,8 +410,8 @@ links:
 - ESP8285 datasheet: https://www.espressif.com/sites/default/files/0a-esp8285_datasheet_en_v1.0_20160422.pdf
 - Voltage regulator datasheet: http://pdf-datasheet.datasheet.netdna-cdn.com/pdf-down/M/E/6/ME6211-Microne.pdf
 
-WeMos D1 R1
------------
+LOLIN(WeMos) D1 R1
+------------------
 
 Product page: https://www.wemos.cc/
 
@@ -381,14 +429,10 @@ ThaiEasyElec's ESPino
 
 ESPino by ThaiEasyElec using WROOM-02 module from Espressif Systems with 4 MB Flash.
 
-We will update an English description soon. - Product page:
-http://thaieasyelec.com/products/wireless-modules/wifi-modules/espino-wifi-development-board-detail.html
-- Schematics:
-www.thaieasyelec.com/downloads/ETEE052/ETEE052\_ESPino\_Schematic.pdf -
-Dimensions:
-http://thaieasyelec.com/downloads/ETEE052/ETEE052\_ESPino\_Dimension.pdf
-- Pinouts:
-http://thaieasyelec.com/downloads/ETEE052/ETEE052\_ESPino\_User\_Manual\_TH\_v1\_0\_20160204.pdf (Please see pg. 8)
+* Product page (retired product): https://www.thaieasyelec.com/product/%E0%B8%A2%E0%B8%81%E0%B9%80%E0%B8%A5%E0%B8%B4%E0%B8%81%E0%B8%88%E0%B8%B3%E0%B8%AB%E0%B8%99%E0%B9%88%E0%B8%B2%E0%B8%A2-retired-espino-wifi-development-board/11000833173001086
+* Schematics: https://downloads.thaieasyelec.com/ETEE052/ETEE052\_ESPino\_Schematic.pdf
+* Dimensions: https://downloads.thaieasyelec.com/ETEE052/ETEE052\_ESPino\_Dimension.pdf
+* Pinouts (Please see pg.8): https://downloads.thaieasyelec.com/ETEE052/ETEE052\_ESPino\_User\_Manual\_TH\_v1\_0\_20160204.pdf
 
 WifInfo
 -------
@@ -413,7 +457,7 @@ Datasheet and associated downloads can be found on the 4D Systems product page.
 
 The gen4-IoD range can be programmed using the Arduino IDE and also the 4D Systems Workshop4 IDE, which incorporates many additional graphics benefits. GFX4d library is available, along with a number of demo applications.
 
-- Product page: http://www.4dsystems.com.au/product/gen4-IoD
+- Product page: https://4dsystems.com.au/products/iot-display-modules
 
 Digistump Oak
 -------------
@@ -476,6 +520,6 @@ DOIT ESP-Mx DevKit (ESP8285)
 ----------------------------
 
 DOIT ESP-Mx DevKit - This is a development board by DOIT, with a DOIT ESP-Mx module (`datasheet <https://github.com/SmartArduino/SZDOITWiKi/wiki/ESP8285---ESP-M2>`__) using a ESP8285 Chip. With the DOIT ESP-Mx module, GPIO pins 9 and 10 are not available. The DOIT ESP-Mx DevKit board has a red power LED and a blue LED connected to GPIO16 and is active low to turn on. It uses a CH340C, USB to Serial converter chip. 
-ESP8285 (`datasheet <http://www.espressif.com/sites/default/files/0a-esp8285_datasheet_en_v1.0_20160422.pdf>`__) is a multi-chip package which contains ESP8266 and 1MB flash. 
 
+ESP8285 (`datasheet <http://www.espressif.com/sites/default/files/0a-esp8285_datasheet_en_v1.0_20160422.pdf>`__) is a multi-chip package which contains ESP8266 and 1MB flash. 
 

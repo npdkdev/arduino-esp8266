@@ -1,44 +1,20 @@
 #!/bin/sh
+# requires python3, git, and runnable clang-format (specified below)
 
-set -e
+set -e -x
 
-org=$(cd ${0%/*}; pwd)
-cd ${org}/..
-pwd
-test -d cores/esp8266
-test -d libraries
+root=$(git rev-parse --show-toplevel)
+test -d ${root}/cores/esp8266
+test -d ${root}/libraries
 
-# should be: all="cores/esp8266 libraries"
+# allow `env CLANG_FORMAT=clang-format-N`, or some other version
+CLANG_FORMAT=${CLANG_FORMAT:-clang-format}
 
-all="
-libraries/ESP8266mDNS
-libraries/Wire
-cores/esp8266/core_esp8266_si2c.cpp
-"
+cd $root
+python $root/tests/restyle.py format --clang-format=$CLANG_FORMAT preset --include core --include arduino
 
-# core
-
-for d in $all; do
-    if [ -d "$d" ]; then
-        echo "-------- directory $d:"
-        for e in c cpp h; do
-            find $d -name "*.$e" -exec \
-                astyle \
-                    --suffix=none \
-                    --options=${org}/astyle_core.conf {} \;
-        done
-    else
-        echo "-------- file $d:"
-        astyle --suffix=none --options=${org}/astyle_core.conf "$d"
-    fi
-done
-
-# examples
-
-for d in libraries; do
-    echo "-------- examples in $d:"
-    find $d -name "*.ino" -exec \
-        astyle \
-            --suffix=none \
-            --options=${org}/astyle_examples.conf {} \;
-done
+if [ "$CI" = "true" ] ; then
+    python $root/tests/restyle.py assert --with-summary --with-errors
+else
+    python $root/tests/restyle.py assert --with-diff
+fi

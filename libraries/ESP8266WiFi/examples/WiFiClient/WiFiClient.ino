@@ -7,10 +7,10 @@
 
 #ifndef STASSID
 #define STASSID "your-ssid"
-#define STAPSK  "your-password"
+#define STAPSK "your-password"
 #endif
 
-const char* ssid     = STASSID;
+const char* ssid = STASSID;
 const char* password = STAPSK;
 
 const char* host = "djxmmx.net";
@@ -44,6 +44,8 @@ void setup() {
 }
 
 void loop() {
+  static bool wait = false;
+
   Serial.print("connecting to ");
   Serial.print(host);
   Serial.print(':');
@@ -59,9 +61,7 @@ void loop() {
 
   // This will send a string to the server
   Serial.println("sending data to server");
-  if (client.connected()) {
-    client.println("hello from ESP8266");
-  }
+  if (client.connected()) { client.println("hello from ESP8266"); }
 
   // wait for data to be available
   unsigned long timeout = millis();
@@ -87,5 +87,8 @@ void loop() {
   Serial.println("closing connection");
   client.stop();
 
-  delay(300000); // execute once every 5 minutes, don't flood remote service
+  if (wait) {
+    delay(300000);  // execute once every 5 minutes, don't flood remote service
+  }
+  wait = true;
 }

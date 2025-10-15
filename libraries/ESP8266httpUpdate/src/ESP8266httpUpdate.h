@@ -32,10 +32,6 @@
 #include <WiFiUdp.h>
 #include <ESP8266HTTPClient.h>
 
-#ifndef HTTPUPDATE_1_2_COMPATIBLE
-#define HTTPUPDATE_1_2_COMPATIBLE HTTPCLIENT_1_1_COMPATIBLE
-#endif
-
 #ifdef DEBUG_ESP_HTTP_UPDATE
 #ifdef DEBUG_ESP_PORT
 #define DEBUG_HTTP_UPDATE(fmt, ...) DEBUG_ESP_PORT.printf_P( (PGM_P)PSTR(fmt), ## __VA_ARGS__ )
@@ -47,15 +43,18 @@
 #endif
 
 /// note we use HTTP client errors too so we start at 100
-//TODO - in v3.0.0 make this an enum
-constexpr int HTTP_UE_TOO_LESS_SPACE            = (-100);
-constexpr int HTTP_UE_SERVER_NOT_REPORT_SIZE    = (-101);
-constexpr int HTTP_UE_SERVER_FILE_NOT_FOUND     = (-102);
-constexpr int HTTP_UE_SERVER_FORBIDDEN          = (-103);
-constexpr int HTTP_UE_SERVER_WRONG_HTTP_CODE    = (-104);
-constexpr int HTTP_UE_SERVER_FAULTY_MD5         = (-105);
-constexpr int HTTP_UE_BIN_VERIFY_HEADER_FAILED  = (-106);
-constexpr int HTTP_UE_BIN_FOR_WRONG_FLASH       = (-107);
+enum HTTPUpdateError {
+    HTTP_UE_SERVER_NOT_REPORT_VERSION    = -109, // server did not respond with a firmware version
+    HTTP_UE_SERVER_UNAUTHORIZED,        // -108
+    HTTP_UE_BIN_FOR_WRONG_FLASH,        // -107
+    HTTP_UE_BIN_VERIFY_HEADER_FAILED,   // -106
+    HTTP_UE_SERVER_FAULTY_MD5,          // -105
+    HTTP_UE_SERVER_WRONG_HTTP_CODE,     // -104
+    HTTP_UE_SERVER_FORBIDDEN,           // -103
+    HTTP_UE_SERVER_FILE_NOT_FOUND,      // -102
+    HTTP_UE_SERVER_NOT_REPORT_SIZE,     // -101
+    HTTP_UE_TOO_LESS_SPACE              // -100
+};
 
 enum HTTPUpdateResult {
     HTTP_UPDATE_FAILED,
@@ -92,7 +91,7 @@ public:
         _followRedirects = follow ? HTTPC_STRICT_FOLLOW_REDIRECTS : HTTPC_DISABLE_FOLLOW_REDIRECTS;
     }
     /**
-      * set redirect follow mode. See `followRedirects_t` enum for avaliable modes.
+      * set redirect follow mode. See `followRedirects_t` enum for available modes.
       * @param follow
       */
     void setFollowRedirects(followRedirects_t follow)
@@ -111,45 +110,22 @@ public:
         _ledOn = ledOn;
     }
 
-#if HTTPUPDATE_1_2_COMPATIBLE
-    // This function is deprecated, use rebootOnUpdate and the next one instead
-    t_httpUpdate_return update(const String& url, const String& currentVersion,
-                               const String& httpsFingerprint, bool reboot) __attribute__((deprecated));
-    t_httpUpdate_return update(const String& url, const String& currentVersion = "") __attribute__((deprecated));
-    t_httpUpdate_return update(const String& url, const String& currentVersion,
-                               const String& httpsFingerprint) __attribute__((deprecated));
-    t_httpUpdate_return update(const String& url, const String& currentVersion,
-                               const uint8_t httpsFingerprint[20]) __attribute__((deprecated)); // BearSSL
-#endif
+    void setMD5sum(const String &md5Sum) 
+    {
+        _md5Sum = md5Sum;
+    }
+
+    void setAuthorization(const String& user, const String& password);
+    void setAuthorization(const String& auth);
+
     t_httpUpdate_return update(WiFiClient& client, const String& url, const String& currentVersion = "");
-
-#if HTTPUPDATE_1_2_COMPATIBLE
-    // This function is deprecated, use one of the overloads below along with rebootOnUpdate
-    t_httpUpdate_return update(const String& host, uint16_t port, const String& uri, const String& currentVersion,
-                               bool https, const String& httpsFingerprint, bool reboot) __attribute__((deprecated));
-
-    t_httpUpdate_return update(const String& host, uint16_t port, const String& uri = "/",
-                               const String& currentVersion = "") __attribute__((deprecated));
-    t_httpUpdate_return update(const String& host, uint16_t port, const String& url,
-                               const String& currentVersion, const String& httpsFingerprint) __attribute__((deprecated));
-    t_httpUpdate_return update(const String& host, uint16_t port, const String& url,
-                               const String& currentVersion, const uint8_t httpsFingerprint[20]) __attribute__((deprecated)); // BearSSL
-#endif
     t_httpUpdate_return update(WiFiClient& client, const String& host, uint16_t port, const String& uri = "/",
                                const String& currentVersion = "");
-
-#if HTTPUPDATE_1_2_COMPATIBLE
-    // This function is deprecated, use rebootOnUpdate and the next one instead
-    t_httpUpdate_return updateSpiffs(const String& url, const String& currentVersion,
-                                     const String& httpsFingerprint, bool reboot) __attribute__((deprecated));
-    t_httpUpdate_return updateSpiffs(const String& url, const String& currentVersion = "") __attribute__((deprecated));
-    t_httpUpdate_return updateSpiffs(const String& url, const String& currentVersion, const String& httpsFingerprint) __attribute__((deprecated));
-    t_httpUpdate_return updateSpiffs(const String& url, const String& currentVersion, const uint8_t httpsFingerprint[20]) __attribute__((deprecated)); // BearSSL
-#endif
     t_httpUpdate_return updateFS(WiFiClient& client, const String& url, const String& currentVersion = "");
-    t_httpUpdate_return updateSpiffs(WiFiClient& client, const String& url, const String& currentVersion = "") __attribute__((deprecated)) {
-        return updateFS(client, url, currentVersion);
-    };
+    t_httpUpdate_return update(HTTPClient& httpClient, const String& currentVersion = "");
+    t_httpUpdate_return updateFS(HTTPClient& httpClient, const String& currentVersion = "");
+
+    t_httpUpdate_return getAvailableVersion(WiFiClient& client, const String& host, uint16_t port, const String& uri, const String& current_version, String& available_version);
 
     // Notification callbacks
     void onStart(HTTPUpdateStartCB cbOnStart)          { _cbStart = cbOnStart; }
@@ -160,6 +136,9 @@ public:
     int getLastError(void);
     String getLastErrorString(void);
 
+    void setClientTimeout(int timeout) {
+        _httpClientTimeout = timeout;
+    }
 protected:
     t_httpUpdate_return handleUpdate(HTTPClient& http, const String& currentVersion, bool spiffs = false);
     bool runUpdate(Stream& in, uint32_t size, const String& md5, int command = U_FLASH);
@@ -174,17 +153,20 @@ protected:
     int _lastError;
     bool _rebootOnUpdate = true;
     bool _closeConnectionsOnUpdate = true;
-private:
+    String _user;
+    String _password;
+    String _auth;
+    String _md5Sum;
     int _httpClientTimeout;
-    followRedirects_t _followRedirects;
-
+    followRedirects_t _followRedirects = HTTPC_DISABLE_FOLLOW_REDIRECTS;
+private:
     // Callbacks
     HTTPUpdateStartCB    _cbStart;
     HTTPUpdateEndCB      _cbEnd;
     HTTPUpdateErrorCB    _cbError;
     HTTPUpdateProgressCB _cbProgress;
 
-    int _ledPin;
+    int _ledPin = -1;
     uint8_t _ledOn;
 };
 
